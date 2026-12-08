@@ -1,5 +1,6 @@
 import "server-only";
 import { and, eq, gte, inArray, sql } from "drizzle-orm";
+import type { BatchItem } from "drizzle-orm/batch";
 import { getDb } from "@/server/db/client";
 import { stockPriceHistory, stocks } from "@/server/db/schema";
 import { env } from "@/server/env";
@@ -92,13 +93,21 @@ function isFresh(row: StockRow, purpose: keyof typeof QUOTE_MAX_AGE, now: number
   return now - row.quoteFetchedAt.getTime() <= maxAge;
 }
 
-function saveQuotes(quotes: Quote[], source: MarketDataProvider["id"]) {
+/** Runs several writes in one round trip, atomically. */
+async function batch(items: BatchItem<"sqlite">[]) {
+  if (items.length === 0) return;
+  const db = await getDb();
+  await db.batch(items as [BatchItem<"sqlite">, ...BatchItem<"sqlite">[]]);
+}
+
+async function saveQuotes(quotes: Quote[], source: MarketDataProvider["id"]) {
   if (quotes.length === 0) return;
-  const db = getDb();
+  const db = await getDb();
   const now = new Date();
-  db.transaction((tx) => {
-    for (const q of quotes) {
-      tx.insert(stocks)
+  await batch(
+    quotes.map((q) =>
+      db
+        .insert(stocks)
         .values({
           symbol: q.symbol,
           name: q.name,
@@ -130,10 +139,9 @@ function saveQuotes(quotes: Quote[], source: MarketDataProvider["id"]) {
             source,
             updatedAt: now,
           },
-        })
-        .run();
-    }
-  });
+        }),
+    ),
+  );
 }
 
 export type QuotesResult = {
@@ -166,9 +174,9 @@ export async function getQuotesDetailed(
   const result = new Map<string, MarketQuote>();
   if (unique.length === 0) return { quotes: result, unavailable: [] };
 
-  const db = getDb();
+  const db = await getDb();
   const now = Date.now();
-  const rows = db.select().from(stocks).where(inArray(stocks.symbol, unique)).all();
+  const rows = await db.select().from(stocks).where(inArray(stocks.symbol, unique)).all();
   const bySymbol = new Map(rows.map((r) => [r.symbol, r]));
 
   const toFetch = unique.filter((s) => {
@@ -184,7 +192,7 @@ export async function getQuotesDetailed(
       // Batch requests in chunks the provider accepts.
       for (let i = 0; i < toFetch.length; i += 100) {
         const fetched = await provider.quotes(toFetch.slice(i, i + 100));
-        saveQuotes([...fetched.quotes.values()], provider.id);
+        await saveQuotes([...fetched.quotes.values()], provider.id);
         if (fetched.skipped.length > 0) skipped = true;
       }
     } catch (err) {
@@ -193,7 +201,7 @@ export async function getQuotesDetailed(
     }
   }
 
-  const refreshed = db.select().from(stocks).where(inArray(stocks.symbol, unique)).all();
+  const refreshed = await db.select().from(stocks).where(inArray(stocks.symbol, unique)).all();
   for (const row of refreshed) {
     const q = rowToQuote(row, !isFresh(row, purpose, Date.now()));
     if (q) result.set(row.symbol, q);
@@ -215,7 +223,7 @@ async function resolveInstrumentType(symbol: string) {
   if (!provider.lookup) return;
   try {
     const inst = await provider.lookup(symbol);
-    if (inst) saveInstruments([inst]);
+    if (inst) await saveInstruments([inst]);
   } catch {
     /* rate limited or unavailable: try again next time */
   }
@@ -230,7 +238,7 @@ export async function getQuote(symbol: string, purpose: keyof typeof QUOTE_MAX_A
   }
   if (q.instrumentType === "Unknown") {
     await resolveInstrumentType(q.symbol);
-    const row = getInstrument(q.symbol);
+    const row = await getInstrument(q.symbol);
     if (row) q = { ...q, instrumentType: row.instrumentType };
   }
   return q;
@@ -258,13 +266,13 @@ export async function searchStocks(query: string): Promise<SearchResult[]> {
     instruments = await getProvider().search(q);
     cache.set(key, { at: Date.now(), results: instruments });
     if (cache.size > 500) cache.delete(cache.keys().next().value!);
-    saveInstruments(instruments);
+    await saveInstruments(instruments);
   }
 
   // Attach last known prices from cache (no extra API credits spent).
-  const db = getDb();
+  const db = await getDb();
   const rows = instruments.length
-    ? db
+    ? await db
         .select({ symbol: stocks.symbol, price: stocks.price, percentChange: stocks.percentChange })
         .from(stocks)
         .where(inArray(stocks.symbol, instruments.map((i) => i.symbol)))
@@ -278,12 +286,13 @@ export async function searchStocks(query: string): Promise<SearchResult[]> {
   }));
 }
 
-function saveInstruments(instruments: Instrument[]) {
+async function saveInstruments(instruments: Instrument[]) {
   if (instruments.length === 0) return;
-  const db = getDb();
-  db.transaction((tx) => {
-    for (const i of instruments) {
-      tx.insert(stocks)
+  const db = await getDb();
+  await batch(
+    instruments.map((i) =>
+      db
+        .insert(stocks)
         .values({
           symbol: i.symbol,
           name: i.name,
@@ -294,10 +303,9 @@ function saveInstruments(instruments: Instrument[]) {
         .onConflictDoUpdate({
           target: stocks.symbol,
           set: { name: i.name, exchange: i.exchange, instrumentType: i.instrumentType },
-        })
-        .run();
-    }
-  });
+        }),
+    ),
+  );
 }
 
 // ------------------------------------------------------------ history ---
@@ -314,8 +322,8 @@ export type HistoryResult = { bars: Bar[]; stale: boolean; message?: string };
 
 export async function getHistory(symbol: string, range: HistoryRange): Promise<HistoryResult> {
   const sym = symbol.toUpperCase();
-  const db = getDb();
-  const row = db.select().from(stocks).where(eq(stocks.symbol, sym)).get();
+  const db = await getDb();
+  const row = await db.select().from(stocks).where(eq(stocks.symbol, sym)).get();
   if (!row) throw new NotFoundError(`Unknown symbol ${sym}.`);
 
   let stale = false;
@@ -329,15 +337,17 @@ export async function getHistory(symbol: string, range: HistoryRange): Promise<H
   if (needsRefresh) {
     try {
       const bars = await provider.dailyHistory(sym, HISTORY_DAYS);
-      db.transaction((tx) => {
-        tx.delete(stockPriceHistory).where(eq(stockPriceHistory.symbol, sym)).run();
-        for (let i = 0; i < bars.length; i += 200) {
-          tx.insert(stockPriceHistory)
-            .values(bars.slice(i, i + 200).map((b) => ({ symbol: sym, ...b })))
-            .run();
-        }
-        tx.update(stocks).set({ historyFetchedAt: new Date() }).where(eq(stocks.symbol, sym)).run();
-      });
+      // Replace the cached series atomically, in one round trip.
+      const writes: BatchItem<"sqlite">[] = [
+        db.delete(stockPriceHistory).where(eq(stockPriceHistory.symbol, sym)),
+      ];
+      for (let i = 0; i < bars.length; i += 200) {
+        writes.push(
+          db.insert(stockPriceHistory).values(bars.slice(i, i + 200).map((b) => ({ symbol: sym, ...b }))),
+        );
+      }
+      writes.push(db.update(stocks).set({ historyFetchedAt: new Date() }).where(eq(stocks.symbol, sym)));
+      await batch(writes);
     } catch (err) {
       stale = true;
       message =
@@ -349,7 +359,7 @@ export async function getHistory(symbol: string, range: HistoryRange): Promise<H
   }
 
   const from = new Date(Date.now() - RANGE_DAYS[range] * 86_400_000).toISOString().slice(0, 10);
-  const bars = db
+  const bars = await db
     .select({
       date: stockPriceHistory.date,
       open: stockPriceHistory.open,
@@ -368,6 +378,7 @@ export async function getHistory(symbol: string, range: HistoryRange): Promise<H
 }
 
 /** Instrument metadata if we have seen this symbol before. */
-export function getInstrument(symbol: string) {
-  return getDb().select().from(stocks).where(eq(stocks.symbol, symbol.toUpperCase())).get() ?? null;
+export async function getInstrument(symbol: string) {
+  const db = await getDb();
+  return (await db.select().from(stocks).where(eq(stocks.symbol, symbol.toUpperCase())).get()) ?? null;
 }

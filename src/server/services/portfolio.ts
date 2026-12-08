@@ -46,11 +46,10 @@ export type PortfolioSummary = {
 };
 
 export async function getPortfolioSummary(userId: number): Promise<PortfolioSummary> {
-  const db = getDb();
-  const wallet = getWallet(userId);
-  const portfolioId = getPrimaryPortfolioId(userId);
+  const db = await getDb();
+  const [wallet, portfolioId] = await Promise.all([getWallet(userId), getPrimaryPortfolioId(userId)]);
 
-  const rows = db
+  const rows = await db
     .select({
       symbol: holdings.symbol,
       quantityMicro: holdings.quantityMicro,
@@ -71,11 +70,13 @@ export async function getPortfolioSummary(userId: number): Promise<PortfolioSumm
   }
 
   const realized =
-    db
-      .select({ total: sql<number>`coalesce(sum(${transactions.realizedPlCents}), 0)` })
-      .from(transactions)
-      .where(eq(transactions.userId, userId))
-      .get()?.total ?? 0;
+    (
+      await db
+        .select({ total: sql<number>`coalesce(sum(${transactions.realizedPlCents}), 0)` })
+        .from(transactions)
+        .where(eq(transactions.userId, userId))
+        .get()
+    )?.total ?? 0;
 
   const priceWarnings: string[] = [];
   let investedCents = 0;
@@ -157,9 +158,9 @@ export async function recordSnapshot(
   userId: number,
   opts: { force?: boolean; summary?: PortfolioSummary } = {},
 ) {
-  const db = getDb();
+  const db = await getDb();
   if (!opts.force) {
-    const last = db
+    const last = await db
       .select({ takenAt: portfolioSnapshots.takenAt })
       .from(portfolioSnapshots)
       .where(eq(portfolioSnapshots.userId, userId))
@@ -170,8 +171,7 @@ export async function recordSnapshot(
   const s = opts.summary ?? (await getPortfolioSummary(userId));
   // Don't record valuations built on missing prices; they would distort the chart.
   if (s.holdings.some((h) => h.priceMissing)) return;
-  db.insert(portfolioSnapshots)
-    .values({
+  await db.insert(portfolioSnapshots).values({
       userId,
       takenAt: new Date(),
       totalValueCents: s.totalValueCents,
@@ -179,8 +179,7 @@ export async function recordSnapshot(
       holdingsValueCents: s.marketValueCents,
       costBasisCents: s.investedCents,
       netDepositsCents: s.netDepositsCents,
-    })
-    .run();
+  });
 }
 
 export type PerformancePoint = {
@@ -201,18 +200,18 @@ const RANGE_MS: Record<PerformanceRange, number | null> = {
 
 const MAX_POINTS = 240;
 
-export function getPerformance(
+export async function getPerformance(
   userId: number,
   range: PerformanceRange,
   current?: PortfolioSummary,
-): PerformancePoint[] {
-  const db = getDb();
+): Promise<PerformancePoint[]> {
+  const db = await getDb();
   const span = RANGE_MS[range];
   const where = span
     ? and(eq(portfolioSnapshots.userId, userId), gte(portfolioSnapshots.takenAt, new Date(Date.now() - span)))
     : eq(portfolioSnapshots.userId, userId);
 
-  const rows = db
+  const rows = await db
     .select()
     .from(portfolioSnapshots)
     .where(where)
@@ -250,15 +249,17 @@ export function getPerformance(
 }
 
 /** Wallet balance + quick numbers for the header, no market calls. */
-export function getAccountHeader(userId: number) {
-  const w = getDb().select({ cashCents: wallets.cashCents }).from(wallets).where(eq(wallets.userId, userId)).get();
+export async function getAccountHeader(userId: number) {
+  const db = await getDb();
+  const w = await db.select({ cashCents: wallets.cashCents }).from(wallets).where(eq(wallets.userId, userId)).get();
   return { cashCents: w?.cashCents ?? 0 };
 }
 
 /** The user's position in one symbol, or null. */
-export function getPosition(userId: number, symbol: string) {
-  const portfolioId = getPrimaryPortfolioId(userId);
-  const h = getDb()
+export async function getPosition(userId: number, symbol: string) {
+  const portfolioId = await getPrimaryPortfolioId(userId);
+  const db = await getDb();
+  const h = await db
     .select()
     .from(holdings)
     .where(and(eq(holdings.portfolioId, portfolioId), eq(holdings.symbol, symbol)))

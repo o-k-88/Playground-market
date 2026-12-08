@@ -5,7 +5,7 @@ import { recordSnapshot } from "@/server/services/portfolio";
 
 export const POST = authedRoute(async (req, user) => {
   const { amount } = await parseBody(req, DepositSchema);
-  const transaction = deposit(user.id, amount);
+  const transaction = await deposit(user.id, amount);
   try {
     await recordSnapshot(user.id, { force: true });
   } catch (err) {

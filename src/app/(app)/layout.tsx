@@ -25,7 +25,7 @@ export default function AppLayout({ children }: LayoutProps<"/">) {
 
 async function SessionHeader() {
   const user = await requirePageUser();
-  const { cashCents } = getAccountHeader(user.id);
+  const { cashCents } = await getAccountHeader(user.id);
   const market = marketStatus();
   return (
     <>

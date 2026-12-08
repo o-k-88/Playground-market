@@ -13,7 +13,7 @@ export const instant = false;
 
 export default async function WalletPage() {
   const user = await requirePageUser();
-  const wallet = getWallet(user.id);
+  const wallet = await getWallet(user.id);
 
   return (
     <div className="space-y-6">

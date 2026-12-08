@@ -45,8 +45,8 @@ export default async function StockPage({ params }: PageProps<"/stocks/[symbol]"
   return (
     <StockView
       quote={{ ...quote, asOf: quote.asOf.toISOString(), fetchedAt: quote.fetchedAt.toISOString() }}
-      position={getPosition(user.id, symbol)}
-      cashCents={getWallet(user.id).cashCents}
+      position={await getPosition(user.id, symbol)}
+      cashCents={(await getWallet(user.id)).cashCents}
       tradingWhenClosed={env().ALLOW_TRADING_WHEN_MARKET_CLOSED}
     />
   );

@@ -13,5 +13,5 @@ export default async function DashboardPage() {
   const user = await requirePageUser();
   const summary = await getPortfolioSummary(user.id);
   await recordSnapshot(user.id, { summary }).catch((err) => console.error("[dashboard] snapshot failed", err));
-  return <Dashboard userName={user.name} initialLayout={getLayout(user.id)} initialSummary={summary} />;
+  return <Dashboard userName={user.name} initialLayout={await getLayout(user.id)} initialSummary={summary} />;
 }

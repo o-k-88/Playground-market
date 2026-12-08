@@ -12,9 +12,10 @@ import {
   type DragEndEvent,
 } from "@dnd-kit/core";
 import { arrayMove, rectSortingStrategy, SortableContext, sortableKeyboardCoordinates } from "@dnd-kit/sortable";
-import { AlertTriangle, Check, LayoutGrid, Plus, RotateCcw } from "lucide-react";
+import Link from "next/link";
+import { AlertTriangle, Check, LayoutGrid, Plus, RotateCcw, Wallet } from "lucide-react";
 import { toast } from "sonner";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { api } from "@/lib/api";
 import { newWidget, type Layout, type Widget, type WidgetType } from "@/lib/dashboard";
 import { formatDateTime } from "@/lib/format";
@@ -122,6 +123,19 @@ export function Dashboard({
         <p className="rounded-lg border border-dashed px-3 py-2 text-xs text-muted-foreground">
           Drag widgets by their handle to rearrange them. Use the gear to resize or configure a widget. Changes save automatically.
         </p>
+      )}
+
+      {summary.netDepositsCents === 0 && summary.holdings.length === 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed px-4 py-3">
+          <div className="flex items-center gap-3">
+            <Wallet className="size-5 shrink-0 text-muted-foreground" />
+            <div>
+              <p className="text-sm font-medium">Your wallet is empty</p>
+              <p className="text-xs text-muted-foreground">Add any amount of virtual money to start trading. It’s practice money — nothing is charged.</p>
+            </div>
+          </div>
+          <Link href="/wallet" className={buttonVariants()}>Add funds</Link>
+        </div>
       )}
 
       {summary.priceWarnings.length > 0 && (

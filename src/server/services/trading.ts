@@ -39,21 +39,23 @@ const fmtShares = (micro: number) =>
  * Applies an order atomically. Exported separately from `placeTrade` so it
  * can be tested with a fixed price and an in-memory database.
  */
-export function executeOrder(
+export async function executeOrder(
   db: DB,
   userId: number,
   portfolioId: number,
   order: TradeInput,
   exec: ExecutionPrice,
-): Transaction {
+): Promise<Transaction> {
   const { price } = exec;
   if (!(price > 0) || !Number.isFinite(price)) throw new AppError("Invalid execution price.", 503);
 
-  return db.transaction((tx) => {
-    const wallet = tx.select().from(wallets).where(eq(wallets.userId, userId)).get();
+  // libSQL write transactions start with BEGIN IMMEDIATE, so concurrent
+  // orders for the same account are serialized.
+  return db.transaction(async (tx) => {
+    const wallet = await tx.select().from(wallets).where(eq(wallets.userId, userId)).get();
     if (!wallet) throw new AppError("Wallet not found.", 404);
 
-    const holding = tx
+    const holding = await tx
       .select()
       .from(holdings)
       .where(and(eq(holdings.portfolioId, portfolioId), eq(holdings.symbol, order.symbol)))
@@ -80,7 +82,7 @@ export function executeOrder(
         );
       }
 
-      const debited = tx
+      const debited = await tx
         .update(wallets)
         .set({ cashCents: sql`${wallets.cashCents} - ${cost}` })
         .where(and(eq(wallets.id, wallet.id), sql`${wallets.cashCents} >= ${cost}`))
@@ -89,17 +91,15 @@ export function executeOrder(
       if (!debited) throw new AppError("Insufficient virtual cash.", 422, "insufficient_funds");
 
       if (holding) {
-        tx.update(holdings)
+        await tx.update(holdings)
           .set({
             quantityMicro: holding.quantityMicro + qty,
             costBasisCents: holding.costBasisCents + cost,
           })
-          .where(eq(holdings.id, holding.id))
-          .run();
+          .where(eq(holdings.id, holding.id));
       } else {
-        tx.insert(holdings)
-          .values({ portfolioId, symbol: order.symbol, quantityMicro: qty, costBasisCents: cost })
-          .run();
+        await tx.insert(holdings)
+          .values({ portfolioId, symbol: order.symbol, quantityMicro: qty, costBasisCents: cost });
       }
 
       return tx
@@ -144,23 +144,23 @@ export function executeOrder(
     const realized = proceeds - removedCost;
 
     if (qty === holding.quantityMicro) {
-      tx.delete(holdings).where(eq(holdings.id, holding.id)).run();
+      await tx.delete(holdings).where(eq(holdings.id, holding.id));
     } else {
-      tx.update(holdings)
+      await tx.update(holdings)
         .set({
           quantityMicro: holding.quantityMicro - qty,
           costBasisCents: holding.costBasisCents - removedCost,
         })
-        .where(eq(holdings.id, holding.id))
-        .run();
+        .where(eq(holdings.id, holding.id));
     }
 
-    const credited = tx
+    const credited = await tx
       .update(wallets)
       .set({ cashCents: sql`${wallets.cashCents} + ${proceeds}` })
       .where(eq(wallets.id, wallet.id))
       .returning({ cashCents: wallets.cashCents })
-      .get()!;
+      .get();
+    if (!credited) throw new AppError("Wallet not found.", 404);
 
     return tx
       .insert(transactions)
@@ -202,9 +202,9 @@ export async function placeTrade(userId: number, order: TradeInput) {
   const source: PriceSource =
     quote.source === "demo" ? "demo" : quote.isMarketOpen ? "live" : "last_close";
 
-  const db = getDb();
-  const portfolioId = getPrimaryPortfolioId(userId);
-  const tx = executeOrder(db, userId, portfolioId, order, { price: quote.price, source });
+  const db = await getDb();
+  const portfolioId = await getPrimaryPortfolioId(userId);
+  const tx = await executeOrder(db, userId, portfolioId, order, { price: quote.price, source });
 
   // Best effort: a snapshot failure must not fail a completed trade.
   try {

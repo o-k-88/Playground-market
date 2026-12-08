@@ -5,14 +5,16 @@ import { portfolios, transactions, wallets, type TransactionType } from "@/serve
 import { AppError, NotFoundError } from "@/server/errors";
 import { dollarsToCents } from "@/server/money";
 
-export function getWallet(userId: number) {
-  const wallet = getDb().select().from(wallets).where(eq(wallets.userId, userId)).get();
+export async function getWallet(userId: number) {
+  const db = await getDb();
+  const wallet = await db.select().from(wallets).where(eq(wallets.userId, userId)).get();
   if (!wallet) throw new NotFoundError("Wallet not found.");
   return wallet;
 }
 
-export function getPrimaryPortfolioId(userId: number): number {
-  const p = getDb()
+export async function getPrimaryPortfolioId(userId: number): Promise<number> {
+  const db = await getDb();
+  const p = await db
     .select({ id: portfolios.id })
     .from(portfolios)
     .where(eq(portfolios.userId, userId))
@@ -23,12 +25,13 @@ export function getPrimaryPortfolioId(userId: number): number {
 }
 
 /** Adds virtual (pretend) money. No payment processing is involved. */
-export function deposit(userId: number, amountDollars: number) {
+export async function deposit(userId: number, amountDollars: number) {
   const cents = dollarsToCents(amountDollars);
   if (cents <= 0) throw new AppError("Amount must be at least $0.01.");
 
-  return getDb().transaction((tx) => {
-    const wallet = tx
+  const db = await getDb();
+  return db.transaction(async (tx) => {
+    const wallet = await tx
       .update(wallets)
       .set({
         cashCents: sql`${wallets.cashCents} + ${cents}`,
@@ -61,14 +64,15 @@ export type TransactionFilter = {
   before?: number;
 };
 
-export function listTransactions(userId: number, filter: TransactionFilter = {}) {
+export async function listTransactions(userId: number, filter: TransactionFilter = {}) {
   const limit = Math.min(Math.max(filter.limit ?? 50, 1), 200);
   const conditions = [eq(transactions.userId, userId)];
   if (filter.type) conditions.push(eq(transactions.type, filter.type));
   if (filter.symbol) conditions.push(eq(transactions.symbol, filter.symbol.toUpperCase()));
   if (filter.before) conditions.push(lt(transactions.id, filter.before));
 
-  const rows = getDb()
+  const db = await getDb();
+  const rows = await db
     .select()
     .from(transactions)
     .where(and(...conditions))

@@ -17,9 +17,13 @@ import { getDummyHash, hashPassword, verifyPassword } from "@/server/auth/passwo
 import { defaultLayout } from "@/lib/dashboard";
 import type { LoginSchema, RegisterSchema } from "@/lib/validation";
 
-function isUniqueViolation(err: unknown) {
-  return typeof err === "object" && err !== null && "code" in err &&
-    String((err as { code: unknown }).code).startsWith("SQLITE_CONSTRAINT_UNIQUE");
+/** Drizzle wraps driver errors (`cause`); libSQL reports the detail in `extendedCode`. */
+function isUniqueViolation(err: unknown): boolean {
+  for (let e = err as Record<string, unknown> | undefined; e && typeof e === "object"; e = e.cause as typeof e) {
+    if (String(e.extendedCode ?? e.code ?? "").startsWith("SQLITE_CONSTRAINT_UNIQUE")) return true;
+    if (typeof e.message === "string" && e.message.includes("UNIQUE constraint failed")) return true;
+  }
+  return false;
 }
 
 /**
@@ -27,40 +31,37 @@ function isUniqueViolation(err: unknown) {
  * portfolio, starting deposit, default dashboard) in one transaction.
  */
 export async function registerUser(input: z.infer<typeof RegisterSchema>) {
-  const db = getDb();
+  const db = await getDb();
   const passwordHash = await hashPassword(input.password);
   const startingCents = dollarsToCents(env().STARTING_BALANCE);
 
   try {
-    return db.transaction((tx) => {
-      const user = tx
+    return await db.transaction(async (tx) => {
+      const user = await tx
         .insert(users)
         .values({ email: input.email, name: input.name, passwordHash })
         .returning({ id: users.id, email: users.email, name: users.name })
         .get();
 
-      tx.insert(wallets)
-        .values({ userId: user.id, cashCents: startingCents, totalDepositedCents: startingCents })
-        .run();
-      tx.insert(portfolios).values({ userId: user.id, name: "Main" }).run();
+      await tx.insert(wallets)
+        .values({ userId: user.id, cashCents: startingCents, totalDepositedCents: startingCents });
+      await tx.insert(portfolios).values({ userId: user.id, name: "Main" });
 
       if (startingCents > 0) {
-        tx.insert(transactions)
+        await tx.insert(transactions)
           .values({
             userId: user.id,
             type: "DEPOSIT",
             amountCents: startingCents,
             cashAfterCents: startingCents,
             note: "Starting balance",
-          })
-          .run();
+          });
       }
 
-      tx.insert(dashboardConfigs)
-        .values({ userId: user.id, layoutJson: JSON.stringify(defaultLayout()) })
-        .run();
+      await tx.insert(dashboardConfigs)
+        .values({ userId: user.id, layoutJson: JSON.stringify(defaultLayout()) });
 
-      tx.insert(portfolioSnapshots)
+      await tx.insert(portfolioSnapshots)
         .values({
           userId: user.id,
           takenAt: new Date(),
@@ -69,8 +70,7 @@ export async function registerUser(input: z.infer<typeof RegisterSchema>) {
           holdingsValueCents: 0,
           costBasisCents: 0,
           netDepositsCents: startingCents,
-        })
-        .run();
+        });
 
       return user;
     });
@@ -114,7 +114,8 @@ function recordFailure(email: string) {
 
 export async function authenticate(input: z.infer<typeof LoginSchema>) {
   checkThrottle(input.email);
-  const user = getDb().select().from(users).where(eq(users.email, input.email)).get();
+  const db = await getDb();
+  const user = await db.select().from(users).where(eq(users.email, input.email)).get();
 
   // Always run a hash comparison so response time doesn't reveal whether
   // the email exists.

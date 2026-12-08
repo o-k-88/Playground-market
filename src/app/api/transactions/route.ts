@@ -16,5 +16,5 @@ export const GET = authedRoute(async (req, user) => {
     [...req.nextUrl.searchParams.entries()].filter(([, v]) => v !== ""),
   );
   const filter = Query.parse(params);
-  return json(listTransactions(user.id, filter));
+  return json(await listTransactions(user.id, filter));
 });

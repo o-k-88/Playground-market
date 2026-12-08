@@ -27,10 +27,10 @@ export async function createSession(userId: number) {
   const token = randomBytes(32).toString("base64url");
   const ttl = env().SESSION_TTL_DAYS * DAY_MS;
   const expiresAt = new Date(Date.now() + ttl);
-  const db = getDb();
-  db.insert(sessions).values({ id: hashToken(token), userId, expiresAt }).run();
+  const db = await getDb();
+  await db.insert(sessions).values({ id: hashToken(token), userId, expiresAt });
   // Opportunistic cleanup of expired sessions.
-  db.delete(sessions).where(lt(sessions.expiresAt, new Date())).run();
+  await db.delete(sessions).where(lt(sessions.expiresAt, new Date()));
 
   const store = await cookies();
   store.set(SESSION_COOKIE, token, {
@@ -46,7 +46,7 @@ export async function destroySession() {
   const store = await cookies();
   const token = store.get(SESSION_COOKIE)?.value;
   if (token) {
-    getDb().delete(sessions).where(eq(sessions.id, hashToken(token))).run();
+    await (await getDb()).delete(sessions).where(eq(sessions.id, hashToken(token)));
   }
   store.delete(SESSION_COOKIE);
 }
@@ -63,9 +63,9 @@ export const getCurrentUser = cache(async (): Promise<SessionUser | null> => {
   // runtime prefetch, so explicitly end the prerendered portion here.
   await io();
 
-  const db = getDb();
+  const db = await getDb();
   const id = hashToken(token);
-  const row = db
+  const row = await db
     .select({
       expiresAt: sessions.expiresAt,
       userId: users.id,
@@ -80,7 +80,7 @@ export const getCurrentUser = cache(async (): Promise<SessionUser | null> => {
   if (!row) return null;
   const now = Date.now();
   if (row.expiresAt.getTime() <= now) {
-    db.delete(sessions).where(eq(sessions.id, id)).run();
+    await db.delete(sessions).where(eq(sessions.id, id));
     return null;
   }
 

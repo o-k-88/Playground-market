@@ -8,5 +8,5 @@ const Query = z.object({ range: z.enum(PERFORMANCE_RANGES).default("1M") });
 export const GET = authedRoute(async (req, user) => {
   const { range } = Query.parse({ range: req.nextUrl.searchParams.get("range") ?? undefined });
   const summary = await getPortfolioSummary(user.id);
-  return json({ points: getPerformance(user.id, range, summary) });
+  return json({ points: await getPerformance(user.id, range, summary) });
 });

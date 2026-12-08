@@ -11,7 +11,9 @@ cp .env.example .env.local      # optional: add TWELVE_DATA_API_KEY for real pri
 npm run dev                     # http://localhost:3000
 ```
 
-The SQLite database is created and migrated automatically at `./data/playground.db` on first request.
+Locally the SQLite database is created and migrated automatically at `./data/playground.db` on first
+request. In production it uses a hosted [Turso](https://turso.tech) (libSQL) database instead; see
+[Deploying to Vercel](#deploying-to-vercel).
 
 Without `TWELVE_DATA_API_KEY` the app runs on a built-in **demo market** (simulated, deterministic
 prices for ~35 popular tickers) and shows a banner saying so. Get a free key at
@@ -23,10 +25,29 @@ https://twelvedata.com and set it in `.env.local` to use real market data.
 | `npm test` | Unit tests (money math, trading engine, DB constraints) |
 | `npm run typecheck`, `npm run lint` | Static checks |
 | `npm run db:generate` | Generate a new SQL migration after editing `src/server/db/schema.ts` |
+| `npm run db:migrate` | Apply migrations now (the app also applies them on first use) |
+| `npm run db:studio` | Browse/edit the database in Drizzle Studio |
+
+The `db:*` scripts use Turso when `TURSO_DATABASE_URL` is set in `.env.local`, otherwise the local file.
+
+## Deploying to Vercel
+
+Vercel functions have no persistent disk, so the app needs a hosted database there:
+
+1. Create a free Turso database, in the region closest to your Vercel functions (Vercel's default is
+   `iad1`, Washington D.C., so pick AWS us-east-1):
+   `turso db create playground-stock-market`, then `turso db show --url playground-stock-market`
+   and `turso db tokens create playground-stock-market`.
+2. In Vercel → Project → Settings → Environment Variables, add `TURSO_DATABASE_URL`,
+   `TURSO_AUTH_TOKEN` and `TWELVE_DATA_API_KEY` (plus any other values from `.env.example`).
+3. Redeploy. Tables are created automatically on the first request.
+
+Notes: login throttling and the Twelve Data credit limiter are kept in memory per server instance, so on
+Vercel they're approximate (Twelve Data still rejects over-limit calls, which the app handles).
 
 ## Stack
 
-Next.js 16 (App Router, TypeScript) · Tailwind CSS 4 + shadcn/ui (Base UI) · SQLite via better-sqlite3 +
+Next.js 16 (App Router, TypeScript) · Tailwind CSS 4 + shadcn/ui (Base UI) · SQLite / Turso via libSQL +
 Drizzle ORM · Zod · Recharts · dnd-kit · Twelve Data.
 
 ## Architecture
@@ -68,7 +89,7 @@ holdings, cost basis and P/L are computed and enforced by our backend.
   realized P/L = proceeds − removed cost.
 - Fractional shares to 6 decimals; minimum order value $0.01; no commissions, shorting or margin.
 - Buys can't exceed available cash; sells can't exceed shares held (checked in a single SQLite transaction).
-- **Starting balance:** `STARTING_BALANCE` (default $100,000); users can add virtual money any time.
+- **Starting balance:** `STARTING_BALANCE` (default $0, so new users fund their own wallet); users can add virtual money any time.
 
 ### Market data and rate limits
 
