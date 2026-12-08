@@ -5,6 +5,10 @@ import { Dashboard } from "@/components/dashboard/dashboard";
 
 export const metadata = { title: "Dashboard" };
 
+// Signed-in, per-request page (session + live portfolio data): navigations to it
+// are allowed to wait for the server rather than render from a static shell.
+export const instant = false;
+
 export default async function DashboardPage() {
   const user = await requirePageUser();
   const summary = await getPortfolioSummary(user.id);

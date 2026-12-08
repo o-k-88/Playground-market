@@ -2,6 +2,7 @@ import "server-only";
 import { createHash, randomBytes } from "node:crypto";
 import { cache } from "react";
 import { cookies } from "next/headers";
+import { io } from "next/cache";
 import { eq, lt } from "drizzle-orm";
 import { getDb } from "@/server/db/client";
 import { sessions, users } from "@/server/db/schema";
@@ -55,6 +56,12 @@ export const getCurrentUser = cache(async (): Promise<SessionUser | null> => {
   const store = await cookies();
   const token = store.get(SESSION_COOKIE)?.value;
   if (!token) return null;
+
+  // Everything below (DB lookup, expiry check against the clock, and the
+  // per-user data the caller loads next) must run per request, never in a
+  // prerender. With Partial Prefetching, cookies() can resolve during a
+  // runtime prefetch, so explicitly end the prerendered portion here.
+  await io();
 
   const db = getDb();
   const id = hashToken(token);

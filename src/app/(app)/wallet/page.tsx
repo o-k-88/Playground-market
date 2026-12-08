@@ -7,6 +7,10 @@ import { formatCents } from "@/lib/format";
 
 export const metadata = { title: "Wallet" };
 
+// Signed-in, per-request page (session + live portfolio data): navigations to it
+// are allowed to wait for the server rather than render from a static shell.
+export const instant = false;
+
 export default async function WalletPage() {
   const user = await requirePageUser();
   const wallet = getWallet(user.id);

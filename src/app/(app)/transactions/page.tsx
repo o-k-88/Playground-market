@@ -3,6 +3,10 @@ import { TransactionsTable } from "@/components/wallet/transactions-table";
 
 export const metadata = { title: "Transactions" };
 
+// Signed-in, per-request page (session + live portfolio data): navigations to it
+// are allowed to wait for the server rather than render from a static shell.
+export const instant = false;
+
 export default function TransactionsPage() {
   return (
     <div className="space-y-6">

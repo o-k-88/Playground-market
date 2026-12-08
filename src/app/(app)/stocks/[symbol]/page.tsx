@@ -10,6 +10,10 @@ import { SymbolSchema } from "@/lib/validation";
 import { env } from "@/server/env";
 import { StockView } from "@/components/market/stock-view";
 
+// Signed-in, per-request page (session + live portfolio data): navigations to it
+// are allowed to wait for the server rather than render from a static shell.
+export const instant = false;
+
 export async function generateMetadata({ params }: PageProps<"/stocks/[symbol]">) {
   const { symbol } = await params;
   return { title: decodeURIComponent(symbol).toUpperCase() };
