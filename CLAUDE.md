@@ -10,6 +10,10 @@ This project runs Next.js 16.5 with React 19.3, Zod 4 and Tailwind 4. Check `nod
 
 Before writing or changing code that uses a third-party library or framework API, look up its current docs with the Context7 MCP tools. Resolve the library ID first, then query the docs for the specific API. Do this every time; don't rely on memory, because this project's dependencies (Next.js 16, React 19, Zod 4, Drizzle, Tailwind 4, Base UI, Recharts, dnd-kit, libSQL) are newer than the training data. For Next.js, also check the bundled guides in `node_modules/next/dist/docs/`. Context7 doesn't replace them. If Context7 is unavailable (not authenticated, or a library isn't indexed), say so and fall back to the docs in `node_modules`.
 
+## Never push without the developer's approval
+
+Do not run `git push` in any form (including `--force`, new branches, and tags), and don't trigger a push any other way (for example `gh pr create`, which pushes the branch), unless the developer has explicitly approved that specific push in this conversation. Before asking, list the branch, the remote and the commits to be pushed (`git log origin/<branch>..HEAD --oneline`). Approval covers only the push it was given for. It doesn't carry over to later pushes, and a subagent can't give it. Subagents must never push. Committing locally is fine when asked.
+
 ## Code review: always run the `code-reviewer` subagent
 
 After every change that writes or updates code, and before reporting the work as done, run the `code-reviewer` subagent (`.claude/agents/code-reviewer.md`) on the changes. It reviews correctness and security. This applies to every code change, however small. The reviewer only reports and never edits code, so the main agent fixes its Critical and Warning findings or explains to the user why one doesn't apply. Then tell the user what the review found.

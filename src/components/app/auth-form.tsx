@@ -97,12 +97,17 @@ function Field({
   hint,
   ...props
 }: { name: string; label: string; error?: string; hint?: string } & React.ComponentProps<"input">) {
+  const msgId = error || hint ? `${name}-msg` : undefined;
   return (
     <div className="space-y-1.5">
       <Label htmlFor={name}>{label}</Label>
-      <Input id={name} name={name} aria-invalid={Boolean(error)} aria-describedby={`${name}-msg`} {...props} />
-      {(error || hint) && (
-        <p id={`${name}-msg`} className={error ? "text-xs text-destructive" : "text-xs text-muted-foreground"}>
+      <Input id={name} name={name} aria-invalid={Boolean(error)} aria-describedby={msgId} {...props} />
+      {msgId && (
+        <p
+          id={msgId}
+          role={error ? "alert" : undefined}
+          className={error ? "text-xs text-destructive" : "text-xs text-muted-foreground"}
+        >
           {error ?? hint}
         </p>
       )}
