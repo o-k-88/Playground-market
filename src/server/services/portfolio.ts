@@ -171,15 +171,19 @@ export async function recordSnapshot(
   const s = opts.summary ?? (await getPortfolioSummary(userId));
   // Don't record valuations built on missing prices; they would distort the chart.
   if (s.holdings.some((h) => h.priceMissing)) return;
-  await db.insert(portfolioSnapshots).values({
-      userId,
-      takenAt: new Date(),
-      totalValueCents: s.totalValueCents,
-      cashCents: s.cashCents,
-      holdingsValueCents: s.marketValueCents,
-      costBasisCents: s.investedCents,
-      netDepositsCents: s.netDepositsCents,
-  });
+  // Quotes take a while to load. If the wallet changed meanwhile (e.g. an account
+  // reset), this valuation is outdated and must not be written back. One statement,
+  // so no write lock is held across an await.
+  await db.run(sql`
+    INSERT INTO ${portfolioSnapshots}
+      (user_id, taken_at, total_value_cents, cash_cents, holdings_value_cents, cost_basis_cents, net_deposits_cents)
+    SELECT ${userId}, ${Date.now()}, ${s.totalValueCents}, ${s.cashCents}, ${s.marketValueCents},
+      ${s.investedCents}, ${s.netDepositsCents}
+    FROM ${wallets}
+    WHERE ${wallets.userId} = ${userId}
+      AND ${wallets.cashCents} = ${s.cashCents}
+      AND ${wallets.totalDepositedCents} = ${s.netDepositsCents}
+  `);
 }
 
 export type PerformancePoint = {

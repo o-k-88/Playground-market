@@ -1,7 +1,14 @@
 import "server-only";
-import { and, desc, eq, lt, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, lt, sql } from "drizzle-orm";
 import { getDb } from "@/server/db/client";
-import { portfolios, transactions, wallets, type TransactionType } from "@/server/db/schema";
+import {
+  holdings,
+  portfolios,
+  portfolioSnapshots,
+  transactions,
+  wallets,
+  type TransactionType,
+} from "@/server/db/schema";
 import { AppError, NotFoundError } from "@/server/errors";
 import { dollarsToCents } from "@/server/money";
 
@@ -53,6 +60,40 @@ export async function deposit(userId: number, amountDollars: number) {
       })
       .returning()
       .get();
+  });
+}
+
+/**
+ * Starts the account over at $0: removes all holdings, transactions and
+ * performance history and zeroes the wallet. Can't be undone. The login,
+ * portfolio and dashboard layout are kept.
+ */
+export async function resetAccount(userId: number) {
+  const db = await getDb();
+  await db.transaction(async (tx) => {
+    const wallet = await tx
+      .update(wallets)
+      .set({ cashCents: 0, totalDepositedCents: 0 })
+      .where(eq(wallets.userId, userId))
+      .returning()
+      .get();
+    if (!wallet) throw new NotFoundError("Wallet not found.");
+
+    const ownPortfolios = tx.select({ id: portfolios.id }).from(portfolios).where(eq(portfolios.userId, userId));
+    await tx.delete(holdings).where(inArray(holdings.portfolioId, ownPortfolios));
+    await tx.delete(transactions).where(eq(transactions.userId, userId));
+    await tx.delete(portfolioSnapshots).where(eq(portfolioSnapshots.userId, userId));
+
+    // Same starting point a new $0 account has on the performance chart.
+    await tx.insert(portfolioSnapshots).values({
+      userId,
+      takenAt: new Date(),
+      totalValueCents: 0,
+      cashCents: 0,
+      holdingsValueCents: 0,
+      costBasisCents: 0,
+      netDepositsCents: 0,
+    });
   });
 }
 

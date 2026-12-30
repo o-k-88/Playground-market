@@ -2,6 +2,7 @@ import { requirePageUser } from "@/server/auth/page-guard";
 import { getWallet } from "@/server/services/wallet";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { DepositForm } from "@/components/wallet/deposit-form";
+import { ResetAccount } from "@/components/wallet/reset-account";
 import { TransactionsTable } from "@/components/wallet/transactions-table";
 import { formatCents } from "@/lib/format";
 
@@ -29,8 +30,11 @@ export default async function WalletPage() {
             <CardDescription>Available cash</CardDescription>
             <CardTitle className="text-3xl tabular-nums">{formatCents(wallet.cashCents)}</CardTitle>
           </CardHeader>
-          <CardContent className="text-xs text-muted-foreground">
-            Total virtual money added: {formatCents(wallet.totalDepositedCents)}
+          <CardContent className="space-y-3">
+            <p className="text-xs text-muted-foreground">
+              Total virtual money added: {formatCents(wallet.totalDepositedCents)}
+            </p>
+            <ResetAccount />
           </CardContent>
         </Card>
         <Card className="md:col-span-2">
@@ -49,7 +53,8 @@ export default async function WalletPage() {
           <CardDescription>Deposits, purchases and sales, newest first.</CardDescription>
         </CardHeader>
         <CardContent>
-          <TransactionsTable key={wallet.cashCents} pageSize={10} />
+          {/* Remounts after a deposit or reset; a reset can leave cash unchanged at $0. */}
+          <TransactionsTable key={wallet.updatedAt.getTime()} pageSize={10} />
         </CardContent>
       </Card>
     </div>
