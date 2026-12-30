@@ -16,13 +16,13 @@ export type DB = LibSQLDatabase<typeof schema>;
  *  - otherwise → a local SQLite file at DATABASE_PATH (or ":memory:" in tests).
  */
 async function open(): Promise<DB> {
-  const { TURSO_DATABASE_URL, TURSO_AUTH_TOKEN, DATABASE_PATH } = env();
+  const { TURSO_DATABASE_URL, TURSO_AUTH_TOKEN, DATABASE_PATH, VERCEL } = env();
 
   let client;
   if (TURSO_DATABASE_URL) {
     client = createClient({ url: TURSO_DATABASE_URL, authToken: TURSO_AUTH_TOKEN });
   } else {
-    if (process.env.VERCEL) {
+    if (VERCEL) {
       throw new Error(
         "TURSO_DATABASE_URL is not set. Vercel has no persistent disk, so a hosted database is required.",
       );

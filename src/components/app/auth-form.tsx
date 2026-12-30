@@ -9,6 +9,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { api, ApiClientError } from "@/lib/api";
+import { safeNextPath } from "@/lib/safe-redirect";
 import { LoginSchema, RegisterSchema } from "@/lib/validation";
 
 export function AuthForm({ mode }: { mode: "login" | "register" }) {
@@ -33,9 +34,8 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
     setPending(true);
     try {
       await api(`/api/auth/${mode}`, { method: "POST", body: parsed.data });
-      const next = params.get("next");
-      // Only allow same-site relative redirects.
-      router.replace(next && next.startsWith("/") && !next.startsWith("//") ? next : "/dashboard");
+      // Only allow same-origin redirects (see safeNextPath for the bypasses it blocks).
+      router.replace(safeNextPath(params.get("next"), window.location.origin));
       router.refresh();
     } catch (err) {
       if (err instanceof ApiClientError) {
@@ -97,12 +97,17 @@ function Field({
   hint,
   ...props
 }: { name: string; label: string; error?: string; hint?: string } & React.ComponentProps<"input">) {
+  const msgId = error || hint ? `${name}-msg` : undefined;
   return (
     <div className="space-y-1.5">
       <Label htmlFor={name}>{label}</Label>
-      <Input id={name} name={name} aria-invalid={Boolean(error)} aria-describedby={`${name}-msg`} {...props} />
-      {(error || hint) && (
-        <p id={`${name}-msg`} className={error ? "text-xs text-destructive" : "text-xs text-muted-foreground"}>
+      <Input id={name} name={name} aria-invalid={Boolean(error)} aria-describedby={msgId} {...props} />
+      {msgId && (
+        <p
+          id={msgId}
+          role={error ? "alert" : undefined}
+          className={error ? "text-xs text-destructive" : "text-xs text-muted-foreground"}
+        >
           {error ?? hint}
         </p>
       )}

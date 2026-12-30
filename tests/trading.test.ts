@@ -1,10 +1,11 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
 import { getDb, type DB } from "@/server/db/client";
-import { holdings, transactions, wallets } from "@/server/db/schema";
+import { holdings, portfolioSnapshots, transactions, wallets } from "@/server/db/schema";
 import { registerUser } from "@/server/services/accounts";
-import { deposit, getPrimaryPortfolioId, getWallet } from "@/server/services/wallet";
+import { deposit, getPrimaryPortfolioId, getWallet, resetAccount } from "@/server/services/wallet";
 import { executeOrder } from "@/server/services/trading";
+import { getPortfolioSummary, recordSnapshot } from "@/server/services/portfolio";
 import { AppError } from "@/server/errors";
 import type { TradeInput } from "@/lib/validation";
 
@@ -112,5 +113,36 @@ describe("trading", () => {
     await expect(db.update(wallets).set({ cashCents: -1 }).where(eq(wallets.userId, userId))).rejects.toMatchObject({
       cause: { message: expect.stringMatching(/CHECK constraint/) },
     });
+  });
+});
+
+describe("account reset", () => {
+  it("clears only the signed-in user's money, holdings and history", async () => {
+    const other = await registerUser({ name: "Other", email: "o@example.com", password: "password123" });
+    const otherPortfolio = await getPrimaryPortfolioId(other.id);
+    await executeOrder(db, other.id, otherPortfolio, { symbol: "AAPL", side: "BUY", mode: "shares", shares: 1 }, live(100));
+    await order({ symbol: "AAPL", side: "BUY", mode: "shares", shares: 1 }, 100);
+
+    const beforeReset = await getPortfolioSummary(userId);
+    await resetAccount(userId);
+    // A valuation still in flight when the reset happened must be dropped.
+    await recordSnapshot(userId, { force: true, summary: beforeReset });
+
+    expect(await getWallet(userId)).toMatchObject({ cashCents: 0, totalDepositedCents: 0 });
+    expect(await db.select().from(holdings).where(eq(holdings.portfolioId, portfolioId)).all()).toHaveLength(0);
+    expect(await db.select().from(transactions).where(eq(transactions.userId, userId)).all()).toHaveLength(0);
+    const snapshots = await db.select().from(portfolioSnapshots).where(eq(portfolioSnapshots.userId, userId)).all();
+    expect(snapshots).toHaveLength(1);
+    expect(snapshots[0]).toMatchObject({ totalValueCents: 0, netDepositsCents: 0 });
+
+    // An up-to-date valuation is still recorded.
+    await recordSnapshot(userId, { force: true });
+    const after = await db.select().from(portfolioSnapshots).where(eq(portfolioSnapshots.userId, userId)).all();
+    expect(after).toHaveLength(2);
+    expect(after[1].takenAt.getTime()).toBeGreaterThanOrEqual(snapshots[0].takenAt.getTime());
+
+    expect((await getWallet(other.id)).cashCents).toBe(990_000);
+    expect(await db.select().from(holdings).where(eq(holdings.portfolioId, otherPortfolio)).all()).toHaveLength(1);
+    expect(await db.select().from(transactions).where(eq(transactions.userId, other.id)).all()).toHaveLength(2);
   });
 });

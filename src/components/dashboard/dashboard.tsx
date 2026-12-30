@@ -39,6 +39,12 @@ export function Dashboard({
   const router = useRouter();
   const [layout, setLayout] = useState<Layout>(initialLayout);
   const [summary, setSummary] = useState(initialSummary);
+  // Take newer server data (e.g. after an account reset) when this page's state was preserved.
+  const [serverSummary, setServerSummary] = useState(initialSummary);
+  if (serverSummary !== initialSummary) {
+    setServerSummary(initialSummary);
+    setSummary(initialSummary);
+  }
   const [editing, setEditing] = useState(false);
   const [adding, setAdding] = useState(false);
   const [configuring, setConfiguring] = useState<Widget | null>(null);

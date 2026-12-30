@@ -25,6 +25,8 @@ const EnvSchema = z.object({
     .default("true")
     .transform((v) => v === "true"),
   SESSION_TTL_DAYS: z.coerce.number().int().positive().max(365).default(30),
+  /** Set by Vercel on its build and runtime environments. */
+  VERCEL: z.string().trim().optional().transform((v) => (v ? v : undefined)),
 });
 
 export type Env = z.infer<typeof EnvSchema>;
